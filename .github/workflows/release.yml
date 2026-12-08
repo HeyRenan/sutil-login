@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -33,33 +34,55 @@ jobs:
           node --check assets/admin.js
           php tests/run.php
 
-      - name: Verify tag matches plugin version
+      - name: Resolve and verify plugin version
+        id: version
         run: |
-          TAG_VER="${GITHUB_REF_NAME#v}"
-          php -r '
-          $tag = $argv[1];
+          EXPECTED_TAG=""
+          if [ "${{ github.event_name }}" = "push" ]; then
+            EXPECTED_TAG="${GITHUB_REF_NAME#v}"
+          fi
+          VERSION=$(php -r '
+          $expected = $argv[1];
           $plugin = file_get_contents("sutil-login.php");
           $readme = file_get_contents("readme.txt");
           preg_match("/^\s*\*\s*Version:\s*([^\s]+)/m", $plugin, $hdrVer);
           preg_match("/define\(\x27SUTIL_LOGIN_VERSION\x27,\s*\x27([^\x27]+)\x27\)/", $plugin, $constVer);
           preg_match("/^Stable tag:\s*([^\s]+)/m", $readme, $stableVer);
-          if (($hdrVer[1] ?? "") !== $tag || ($constVer[1] ?? "") !== $tag || ($stableVer[1] ?? "") !== $tag) {
-              fwrite(STDERR, "Tag $tag does not match plugin versions.\n");
+          $ver = $hdrVer[1] ?? "";
+          if ($ver === "" || $ver !== ($constVer[1] ?? null) || $ver !== ($stableVer[1] ?? null)) {
+              fwrite(STDERR, "Plugin version mismatch across header, constant, and readme.txt.\n");
               exit(1);
           }
-          echo "Tag $tag matches header, constant, and readme.txt\n";
-          ' "$TAG_VER"
+          if ($expected !== "" && $ver !== $expected) {
+              fwrite(STDERR, "Tag $expected does not match plugin version $ver.\n");
+              exit(1);
+          }
+          echo $ver;
+          ' "$EXPECTED_TAG")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Verified plugin version: $VERSION"
 
       - name: Build release ZIP
+        if: github.event_name == 'push'
         run: |
-          git archive --format=zip --prefix=sutil-login/ HEAD -o sutil-login.zip
-          unzip -l sutil-login.zip
-          ! unzip -l sutil-login.zip | grep -qE 'sutil-login/(\.github|\.wordpress-org|docs|tests)/'
+          git archive --format=zip --prefix=sutil-login/ HEAD -o "${{ runner.temp }}/sutil-login.zip"
+          unzip -l "${{ runner.temp }}/sutil-login.zip"
+          ! unzip -l "${{ runner.temp }}/sutil-login.zip" | grep -qE 'sutil-login/(\.github|\.wordpress-org|docs|tests)/'
 
       - name: Publish GitHub Release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" sutil-login.zip \
+          gh release create "$GITHUB_REF_NAME" "${{ runner.temp }}/sutil-login.zip#sutil-login.zip" \
             --title "Sutil Login $GITHUB_REF_NAME" \
             --generate-notes
+
+      - name: Deploy to WordPress.org
+        uses: 10up/action-wordpress-plugin-deploy@stable
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: sutil-login
+          VERSION: ${{ steps.version.outputs.version }}
+          ASSETS_DIR: .wordpress-org
