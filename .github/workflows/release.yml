@@ -67,7 +67,7 @@ jobs:
         run: |
           git archive --format=zip --prefix=sutil-login/ HEAD -o "${{ runner.temp }}/sutil-login.zip"
           unzip -l "${{ runner.temp }}/sutil-login.zip"
-          ! unzip -l "${{ runner.temp }}/sutil-login.zip" | grep -qE 'sutil-login/(\.github|\.wordpress-org|docs|tests)/'
+          ! unzip -l "${{ runner.temp }}/sutil-login.zip" | grep -qE 'sutil-login/(\.github|\.wordpress-org|docs|languages|tests)/'
 
       - name: Publish GitHub Release
         if: github.event_name == 'push'

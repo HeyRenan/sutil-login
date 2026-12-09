@@ -9,3 +9,4 @@ SECURITY.md export-ignore
 .wordpress-org export-ignore
 docs export-ignore
 tests export-ignore
+languages export-ignore
